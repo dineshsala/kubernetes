@@ -1,0 +1,70 @@
+# ─── HorizontalPodAutoscaler (HPA) ───────────────────────────────────────────
+# The HPA automatically scales the number of Pod replicas up or down based on
+# observed CPU (and optionally memory) utilisation.
+#
+# How it works:
+#   1. The Kubernetes metrics-server collects CPU/memory usage from each Pod.
+#   2. The HPA controller compares usage against the targets defined below.
+#   3. If usage exceeds the target, HPA increases replicas (up to maxReplicas).
+#   4. If usage is well below the target, HPA decreases replicas (down to minReplicas).
+#
+# Prerequisites:
+#   • metrics-server must be installed in the cluster.
+#     Install: kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: nodejs-k8s-demo-hpa
+  namespace: nodejs-app
+  labels:
+    app: nodejs-k8s-demo
+    environment: production
+spec:
+  # The HPA targets our Deployment
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: nodejs-k8s-demo
+
+  # Never scale below 3 replicas (matches the Deployment's desired count) –
+  # ensures high availability even at low load.
+  minReplicas: 3
+
+  # Scale up to 10 replicas during traffic spikes
+  maxReplicas: 10
+
+  metrics:
+    # ── CPU Utilisation ────────────────────────────────────────────────────
+    # Scale up when average CPU across all Pods exceeds 70% of the CPU
+    # request (100m), i.e. > 70m. Scale down when it drops well below.
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70   # percentage of the CPU *request*
+
+    # ── Memory Utilisation ─────────────────────────────────────────────────
+    # Also scale based on memory usage (useful for memory-intensive workloads).
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 80   # percentage of the memory *request*
+
+  # ── Scale-down Behaviour ──────────────────────────────────────────────────
+  # Be conservative when scaling down to avoid flapping.
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300   # wait 5 min of sustained low load before scaling down
+      policies:
+        - type: Pods
+          value: 1                      # remove at most 1 Pod per period
+          periodSeconds: 60
+    scaleUp:
+      stabilizationWindowSeconds: 30    # react to spikes within 30 s
+      policies:
+        - type: Pods
+          value: 2                      # add at most 2 Pods per period
+          periodSeconds: 60

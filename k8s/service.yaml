@@ -1,0 +1,32 @@
+# ─── Service ──────────────────────────────────────────────────────────────────
+# A Service gives the Deployment a stable network identity (DNS name + virtual
+# IP) inside the cluster. Without it, Pods would only be reachable via their
+# ephemeral IP addresses, which change every time a Pod restarts.
+#
+# Type ClusterIP (the default) means this Service is only reachable from
+# within the cluster. External traffic reaches it via the Ingress (see
+# k8s/ingress.yaml), which terminates TLS and routes HTTP(S) to this Service.
+apiVersion: v1
+kind: Service
+metadata:
+  name: nodejs-k8s-demo-svc
+  namespace: nodejs-app
+  labels:
+    app: nodejs-k8s-demo
+    app.kubernetes.io/name: nodejs-k8s-demo
+    app.kubernetes.io/component: backend
+    environment: production
+spec:
+  # ClusterIP: internal-only virtual IP (default, most secure for backend services)
+  type: ClusterIP
+
+  # The selector must match the Pod labels in the Deployment template.
+  # Kubernetes automatically updates the list of endpoint IPs as Pods come and go.
+  selector:
+    app: nodejs-k8s-demo
+
+  ports:
+    - name: http
+      protocol: TCP
+      port: 80           # Port exposed by the Service (cluster-internal)
+      targetPort: http   # Forwards to the named container port (3000)

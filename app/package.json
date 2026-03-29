@@ -1,0 +1,22 @@
+{
+  "name": "nodejs-k8s-demo",
+  "version": "1.0.0",
+  "description": "Simple Node.js Express app to demonstrate Docker containerisation and Kubernetes deployment",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "nodemon src/index.js"
+  },
+  "keywords": ["nodejs", "express", "docker", "kubernetes", "devops"],
+  "author": "DevOps Learning",
+  "license": "MIT",
+  "dependencies": {
+    "express": "^4.18.2"
+  },
+  "devDependencies": {
+    "nodemon": "^3.0.2"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

@@ -1,0 +1,71 @@
+# ─── Ingress ──────────────────────────────────────────────────────────────────
+# An Ingress exposes HTTP/HTTPS routes from outside the cluster to Services
+# inside the cluster. It acts as a reverse-proxy / load-balancer.
+#
+# Prerequisites:
+#   • An Ingress controller must be installed (e.g. NGINX Ingress Controller).
+#     Install on Minikube: minikube addons enable ingress
+#     Install with Helm:   helm upgrade --install ingress-nginx ingress-nginx \
+#                            --repo https://kubernetes.github.io/ingress-nginx \
+#                            --namespace ingress-nginx --create-namespace
+#
+# TLS:
+#   • Replace the hosts and secretName with your real domain and TLS secret.
+#   • For automated certificate issuance, install cert-manager:
+#       kubectl apply -f https://github.com/cert-manager/cert-manager/releases/latest/download/cert-manager.yaml
+#     Then annotate this Ingress with:
+#       cert-manager.io/cluster-issuer: letsencrypt-prod
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: nodejs-k8s-demo-ingress
+  namespace: nodejs-app
+  labels:
+    app: nodejs-k8s-demo
+    environment: production
+  annotations:
+    # Use the NGINX ingress class (adjust if using a different controller)
+    nginx.ingress.kubernetes.io/rewrite-target: /
+
+    # ── Security Headers ────────────────────────────────────────────────────
+    # Add common HTTP security headers via NGINX configuration snippets.
+    nginx.ingress.kubernetes.io/configuration-snippet: |
+      add_header X-Frame-Options "SAMEORIGIN" always;
+      add_header X-XSS-Protection "1; mode=block" always;
+      add_header X-Content-Type-Options "nosniff" always;
+      add_header Referrer-Policy "no-referrer-when-downgrade" always;
+
+    # ── Rate Limiting ───────────────────────────────────────────────────────
+    # Protect the service from accidental or malicious traffic spikes.
+    nginx.ingress.kubernetes.io/limit-rps: "50"
+
+    # ── Body Size ───────────────────────────────────────────────────────────
+    nginx.ingress.kubernetes.io/proxy-body-size: "1m"
+spec:
+  # Specify the ingress class (required in Kubernetes ≥ 1.18)
+  ingressClassName: nginx
+
+  # ── TLS (HTTPS) ────────────────────────────────────────────────────────────
+  # Uncomment and customise the block below to enable HTTPS.
+  # The TLS secret must contain tls.crt and tls.key.
+  # tls:
+  #   - hosts:
+  #       - your-domain.com
+  #     secretName: nodejs-k8s-demo-tls
+
+  rules:
+    # ── HTTP Rule ─────────────────────────────────────────────────────────────
+    # ⚠️  REQUIRED: Replace YOUR_DOMAIN_COM with your actual domain before applying.
+    # For local Minikube testing, use the Minikube IP and update /etc/hosts:
+    #   echo "$(minikube ip) nodejs-demo.local" | sudo tee -a /etc/hosts
+    #   Then change the host below to: nodejs-demo.local
+    - host: YOUR_DOMAIN_COM    # ← REPLACE with your domain (e.g. nodejs-demo.example.com)
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: nodejs-k8s-demo-svc   # must match the Service name
+                port:
+                  name: http                # must match the Service port name
