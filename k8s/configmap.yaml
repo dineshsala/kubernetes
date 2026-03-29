@@ -1,0 +1,21 @@
+# ─── ConfigMap ────────────────────────────────────────────────────────────────
+# A ConfigMap stores non-sensitive configuration as key-value pairs.
+# Mounting it as environment variables lets us change config without rebuilding
+# the Docker image – a core 12-factor app principle.
+#
+# NOTE: Never put secrets (passwords, tokens, API keys) in a ConfigMap.
+#       Use a Kubernetes Secret (or an external secrets manager) for those.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nodejs-app-config
+  namespace: nodejs-app          # must match the Namespace created earlier
+  labels:
+    app: nodejs-k8s-demo
+    environment: production
+data:
+  # These values will be injected into the container as environment variables
+  # (see the Deployment manifest).
+  NODE_ENV: "production"
+  PORT: "3000"
+  APP_VERSION: "1.0.0"

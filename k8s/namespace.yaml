@@ -1,0 +1,12 @@
+# ─── Namespace ────────────────────────────────────────────────────────────────
+# A Namespace provides a logical boundary inside a Kubernetes cluster.
+# All app resources (Deployment, Service, etc.) will live in this namespace,
+# keeping them isolated from other workloads (e.g. monitoring, logging).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: nodejs-app
+  labels:
+    # Good practice: label namespaces for organizational grouping and policy matching
+    app.kubernetes.io/managed-by: kubectl
+    environment: production

@@ -1,0 +1,169 @@
+# ─── Deployment ───────────────────────────────────────────────────────────────
+# A Deployment declares the desired state of our application Pods.
+# Kubernetes continuously reconciles reality to match this desired state.
+#
+# Production highlights implemented here:
+#   ✔ 3 replicas for high availability
+#   ✔ Rolling update strategy (zero-downtime deployments)
+#   ✔ Resource requests & limits (prevents noisy-neighbour problems)
+#   ✔ Liveness & readiness probes (automatic self-healing and traffic control)
+#   ✔ SecurityContext (non-root, read-only filesystem, dropped capabilities)
+#   ✔ Topology spread (spread Pods across nodes / zones)
+#   ✔ Labels following Kubernetes recommended conventions
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nodejs-k8s-demo
+  namespace: nodejs-app
+  labels:
+    app: nodejs-k8s-demo
+    app.kubernetes.io/name: nodejs-k8s-demo
+    app.kubernetes.io/version: "1.0.0"
+    app.kubernetes.io/component: backend
+    environment: production
+spec:
+  # ── Replicas ────────────────────────────────────────────────────────────────
+  # 3 replicas means 3 identical Pod copies run simultaneously.
+  # If one Pod crashes or a node goes down, the remaining 2 keep serving traffic
+  # while Kubernetes reschedules the lost Pod.
+  replicas: 3
+
+  # ── Pod Selector ────────────────────────────────────────────────────────────
+  # The Deployment uses this selector to find and manage its Pods.
+  # It must match the labels in spec.template.metadata.labels.
+  selector:
+    matchLabels:
+      app: nodejs-k8s-demo
+
+  # ── Update Strategy ─────────────────────────────────────────────────────────
+  # RollingUpdate replaces Pods gradually so the app stays available during a
+  # deployment (zero-downtime rolling update).
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      # maxSurge: at most 1 extra Pod above desired count during the update.
+      maxSurge: 1
+      # maxUnavailable: at most 0 Pods below desired count (i.e. never less than 3).
+      maxUnavailable: 0
+
+  # ── Pod Template ────────────────────────────────────────────────────────────
+  # Every Pod created by this Deployment will look like this template.
+  template:
+    metadata:
+      labels:
+        app: nodejs-k8s-demo
+        app.kubernetes.io/name: nodejs-k8s-demo
+        environment: production
+    spec:
+      # ── Topology Spread ───────────────────────────────────────────────────
+      # Spread Pods across different nodes (and ideally availability zones)
+      # so a single node failure does not take down the whole service.
+      topologySpreadConstraints:
+        - maxSkew: 1                          # allow at most 1 Pod difference between nodes
+          topologyKey: kubernetes.io/hostname  # spread across nodes
+          whenUnsatisfiable: ScheduleAnyway   # still schedule if perfect spread isn't possible
+          labelSelector:
+            matchLabels:
+              app: nodejs-k8s-demo
+
+      # ── Security Context (Pod level) ──────────────────────────────────────
+      # Applies to all containers in the Pod.
+      securityContext:
+        # Run all processes as a non-root user (UID 1001 matches the image's appuser)
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+        # Restrict the syscalls available to containers (defence in depth)
+        seccompProfile:
+          type: RuntimeDefault
+
+      # ── Graceful Termination ──────────────────────────────────────────────
+      # Kubernetes waits this many seconds after SIGTERM before sending SIGKILL.
+      # Our app's graceful shutdown timeout is 10 s, so we give 30 s of headroom.
+      terminationGracePeriodSeconds: 30
+
+      containers:
+        - name: nodejs-k8s-demo
+          # ⚠️  REQUIRED: Replace YOUR_DOCKERHUB_USERNAME with your Docker Hub username
+          # before applying this manifest. Example: johndoe/nodejs-k8s-demo:1.0.0
+          image: YOUR_DOCKERHUB_USERNAME/nodejs-k8s-demo:1.0.0
+
+          # Always pull the image (useful in CI; change to IfNotPresent for dev)
+          imagePullPolicy: Always
+
+          ports:
+            - name: http           # Named port – referenced by Service and probes
+              containerPort: 3000
+              protocol: TCP
+
+          # ── Environment Variables from ConfigMap ──────────────────────────
+          # Pulling all keys from the ConfigMap as env-vars keeps the Deployment
+          # clean and lets ops update config without touching this file.
+          envFrom:
+            - configMapRef:
+                name: nodejs-app-config
+
+          # ── Resource Requests & Limits ────────────────────────────────────
+          # requests: the minimum resources guaranteed to this container.
+          # limits:   the maximum resources it can consume.
+          # Setting both prevents one Pod from starving others on the same node.
+          resources:
+            requests:
+              cpu: "100m"       # 100 millicores = 0.1 CPU core
+              memory: "128Mi"   # 128 MiB RAM
+            limits:
+              cpu: "500m"       # 500 millicores = 0.5 CPU core
+              memory: "256Mi"   # 256 MiB RAM
+
+          # ── Liveness Probe ────────────────────────────────────────────────
+          # Kubernetes restarts the container if this probe fails repeatedly.
+          # Use it to detect deadlocks or corrupted state.
+          livenessProbe:
+            httpGet:
+              path: /health     # our dedicated health endpoint
+              port: http        # references the named port above
+            initialDelaySeconds: 15   # wait 15 s after start before first probe
+            periodSeconds: 20         # check every 20 s
+            timeoutSeconds: 5         # wait up to 5 s for a response
+            failureThreshold: 3       # restart after 3 consecutive failures
+
+          # ── Readiness Probe ───────────────────────────────────────────────
+          # Kubernetes removes the Pod from the Service's endpoints if this
+          # probe fails, so no traffic reaches an unready Pod.
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+            initialDelaySeconds: 10   # slightly earlier than liveness
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+            successThreshold: 1       # one success re-adds the Pod to endpoints
+
+          # ── Security Context (Container level) ────────────────────────────
+          securityContext:
+            # Do not allow privilege escalation (e.g. sudo)
+            allowPrivilegeEscalation: false
+            # Drop ALL Linux capabilities and add back only what's needed.
+            # A basic HTTP server needs no special capabilities.
+            capabilities:
+              drop:
+                - ALL
+            # Mount the container's root filesystem as read-only.
+            # Any writes must go to explicitly defined volumes (see below).
+            readOnlyRootFilesystem: true
+
+          # ── Writable Volume Mounts ────────────────────────────────────────
+          # Because readOnlyRootFilesystem: true is set, we mount an in-memory
+          # tmpfs volume for directories the app (or Node.js runtime) may need
+          # to write to at runtime.
+          volumeMounts:
+            - name: tmp-volume
+              mountPath: /tmp    # Node.js sometimes writes temp files here
+
+      # ── Volumes ───────────────────────────────────────────────────────────
+      volumes:
+        - name: tmp-volume
+          emptyDir:
+            medium: Memory       # stored in RAM, not on disk (fast & ephemeral)
+            sizeLimit: 64Mi      # cap to avoid runaway memory usage
